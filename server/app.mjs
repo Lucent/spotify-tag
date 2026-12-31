@@ -90,12 +90,14 @@ class Spotify {
 		}
 	}
 
-	async *paginate(endpoint) {
+	// onPage is told how much has been read, 0 to 1
+	async *paginate(endpoint, onPage = () => {}) {
 		const sep = endpoint.includes("?") ? "&" : "?";
 		for (let offset = 0, total = 1; offset < total; offset += 50) {
 			const page = await this.request("GET", `${endpoint}${sep}offset=${offset}&limit=50`);
 			total = page.total;
 			yield* page.items;
+			onPage(Math.min(1, (offset + 50) / total));
 		}
 	}
 
@@ -104,15 +106,16 @@ class Spotify {
 	}
 }
 
-async function getSavedTracks(api) {
+const describe = track => ({
+	artists: track.artists.map(a => a.name).join(", "),
+	title: track.name,
+	url: track.external_urls.spotify,
+});
+
+async function getSavedTracks(api, onPage) {
 	const library = new Map();
-	for await (const { track } of api.paginate("/me/tracks")) {
-		library.set(track.uri, {
-			artists: track.artists.map(a => a.name).join(", "),
-			title: track.name,
-			url: track.external_urls.spotify,
-		});
-	}
+	for await (const { track } of api.paginate("/me/tracks", onPage))
+		library.set(track.uri, describe(track));
 	return library;
 }
 
@@ -126,21 +129,12 @@ async function getPlaylists(api) {
 	return playlists;
 }
 
-// uri -> [playlist ids it appears on]
+// uri -> the track, and the playlist ids it is on
 async function getPlaylistTracks(api, playlistId, tagged) {
 	for await (const { item } of api.paginate(`/playlists/${playlistId}/items`)) {
 		if (!item) continue;          // no longer on Spotify
-		if (!tagged.has(item.uri)) tagged.set(item.uri, []);
-		tagged.get(item.uri).push(playlistId);
-	}
-}
-
-async function getTrackInfo(api, uri) {
-	try {
-		const track = await api.request("GET", "/tracks/" + uri.split(":")[2]);
-		return esc(track.artists.map(a => a.name).join(", ") + " - " + track.name);
-	} catch {
-		return esc(uri);
+		if (!tagged.has(item.uri)) tagged.set(item.uri, { ...describe(item), on: [] });
+		tagged.get(item.uri).on.push(playlistId);
 	}
 }
 
@@ -153,13 +147,13 @@ async function populatePlaylist(api, uris, playlistId) {
 }
 
 async function runTagger(api, out) {
-	const artistTitle = t => `<a href='${esc(t.url)}'>${esc(t.artists)} - ${esc(t.title)}</a>`;
+	const plain = t => `${esc(t.artists)} - ${esc(t.title)}`;
+	const artistTitle = t => `<a href='${esc(t.url)}'>${plain(t)}</a>`;
 	const lookupPlaylists = (ids, all) =>
 		ids.map(id => `<code>${esc([...all.entries()].find(([, v]) => v === id)?.[0] ?? id)}</code>`).join(", ");
 
-	out.write("<p>Loading tracks from library.</p>\n<p><progress id='Library'></progress></p>\n");
-	const library = await getSavedTracks(api);
-	out.write("<script>document.getElementById('Library').value = 1;</script>\n");
+	out.write("<p>Reading your library.</p>");
+	const library = await getSavedTracks(api, out.progress);
 	if (library.size === 0) {
 		out.write(`<p class='Error'>You have not saved any tracks to your library. This tool creates a list of tracks in your liked playlist which are not on any <code>${PREFIX}</code> playlists.</p>\n`);
 		return;
@@ -182,8 +176,11 @@ async function runTagger(api, out) {
 	out.write("<ul>\n" + [...playlists.keys()].map(name => `<li><code>${esc(name)}</code></li>\n`).join("") + "</ul>\n");
 
 	const tagged = new Map();
-	for (const id of playlists.values())
+	let read = 0;
+	for (const id of playlists.values()) {
 		await getPlaylistTracks(api, id, tagged);
+		out.progress(++read / playlists.size);
+	}
 	if (tagged.size === 0) {
 		out.write(`<p class='Error'>You created <code>${PREFIX}</code> playlists, but they did not contain any tracks. Add tracks to those playlists and run this tool again.</p>\n`);
 		return;
@@ -194,13 +191,13 @@ async function runTagger(api, out) {
 	const notInLibrary = [];
 	const notInLibraryPretty = [];
 	const multiple = [];
-	for (const [uri, onPlaylists] of tagged) {
+	for (const [uri, { on: onPlaylists, ...track }] of tagged) {
 		if (!library.has(uri)) {
 			if (!uri.startsWith("spotify:local:")) notInLibrary.push(uri);
-			notInLibraryPretty.push(`<li>${await getTrackInfo(api, uri)} is on ${lookupPlaylists(onPlaylists, playlists)}</li>\n`);
+			notInLibraryPretty.push(`<li>${plain(track)} is on ${lookupPlaylists(onPlaylists, playlists)}</li>\n`);
 		}
 		if (onPlaylists.length > 1) {
-			const label = library.has(uri) ? artistTitle(library.get(uri)) : await getTrackInfo(api, uri);
+			const label = library.has(uri) ? artistTitle(library.get(uri)) : plain(track);
 			multiple.push(`<li>${label} in ${lookupPlaylists(onPlaylists, playlists)}</li>\n`);
 		}
 	}
@@ -292,10 +289,11 @@ createServer(async (req, res) => {
 					"Cache-Control": "no-cache",
 					"Set-Cookie": sessionCookie(api.session),
 				});
-				res.write(`<!DOCTYPE html>
+				return res.end(`<!DOCTYPE html>
 <html lang="en">
  <head>
   <title>Use Playlists as Tags on Spotify</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="subpage.css">
   <link href="https://fonts.googleapis.com/css?family=Nunito:700,900" rel="stylesheet">
   <script defer data-domain="tagify.me" src="https://plausible.io/js/script.js"></script>
@@ -303,14 +301,40 @@ createServer(async (req, res) => {
  <body>
   <h1>tagify.me</h1>
   <h2>Use Playlists as Tags on Spotify</h2>
+  <main></main>
+  <p><progress></progress></p>
+  <script type="module">
+   const main = document.querySelector("main"), bar = document.querySelector("progress");
+   const events = new EventSource("/events");
+   const stop = html => { events.close(); bar.parentElement.remove(); main.insertAdjacentHTML("beforeend", html); };
+   events.onmessage = e => main.insertAdjacentHTML("beforeend", e.data);
+   events.addEventListener("progress", e => bar.value = e.data);
+   events.addEventListener("done", () => stop("<p>Finished. <a href='/'>Back to the start</a></p>"));
+   // the browser would reconnect, which would start the whole run again
+   events.onerror = () => stop("<p class='Error'>The connection was lost. Reload the page to start again.</p>");
+  </script>
+ </body>
+</html>
 `);
+			}
+			// The run itself, as server-sent events: Cloudflare's tunnel holds an ordinary page back until it is complete
+			case "/events": {
+				const session = readSession(req);
+				if (!session) {
+					res.writeHead(401);
+					return res.end();
+				}
+				res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+				const send = (event, data) => res.write(`event: ${event}\n${data.split("\n").map(line => `data: ${line}\n`).join("")}\n`);
+				const out = { write: html => send("message", html), progress: part => send("progress", part.toFixed(3)) };
 				try {
-					await runTagger(api, res);
+					await runTagger(new Spotify(session), out);
 				} catch (e) {
 					console.error(e);
-					res.write(`<p class='Error'>Something went wrong talking to Spotify: ${esc(e.message)}</p>\n`);
+					out.write(`<p class='Error'>Something went wrong talking to Spotify: ${esc(e.message)}</p>`);
 				}
-				return res.end(" </body>\n</html>\n");
+				send("done", "");
+				return res.end();
 			}
 			default:
 				return serveStatic(res, url.pathname);

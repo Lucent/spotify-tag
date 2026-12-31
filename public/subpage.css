@@ -5,10 +5,11 @@
 @import url('https://fonts.googleapis.com/css?family=Lato');
 
 /*** Header ***/
+html			{ min-height: 100%; }   /* the background is sized to this, and repeats below it */
 body			{ color: white; background-color: black; background: linear-gradient(transparent, black), linear-gradient(to right, rgb(192, 116, 178), rgb(138, 181, 232)); }
 h1				{ display: none; }
 h1, h2, h3, p, ul	{ max-width: 45rem; }
-progress		{ width: 100%; }
+progress		{ width: 100%; accent-color: #1ed760; }
 h1, h2	 		{ font-family: 'Nunito', sans-serif; font-size: 4em; margin: auto; text-align: left; letter-spacing: 0.2em; margin-top: 1em; }
 h2				{ font-size: 3em; letter-spacing: -0.03em; }
 h3, p, ul		{ font-family: 'Lato', sans-serif; margin: 2rem auto; padding: 0 1rem; }
@@ -16,7 +17,11 @@ li				{ margin-left: 2rem; }
 p				{ line-height: 1.5; font-size: x-large; }
 code			{ font-size: inherit; color: rgb(255, 255, 200); }
 a				{ color: rgb(200, 200, 255); }
-button			{ color: white; font-size: 1em; font-weight: bold; border-radius: 3em; background-color: #1ed760; text-transform: uppercase; border: none; padding: 1em 2em; margin: auto; letter-spacing: 0.1em; }
+button			{ color: white; font-size: 1em; font-weight: bold; border-radius: 3em; background-color: #1ed760; text-transform: uppercase; border: none; padding: 1em 2em; margin: auto; letter-spacing: 0.1em; cursor: pointer; transition: background-color 0.15s, scale 0.1s; }
+button:hover	{ background-color: #3be477; }
+button:active	{ background-color: #169c46; scale: 0.97; }
+button:focus-visible	{ outline: 3px solid white; outline-offset: 3px; }
+button:disabled	{ background-color: #169c46; cursor: progress; scale: none; }
 
 /*** Footer ***/
 footer			{ color: #999; font-family: sans-serif; display: flex; justify-content: center; font-size: small; }

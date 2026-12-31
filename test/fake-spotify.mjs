@@ -22,11 +22,10 @@ globalThis.fetch = async (input, { method = "GET", body } = {}) => {
 	let m;
 	if (method === "GET" && path === "/me/tracks") return page(saved.map(n => ({ track: track(n) })), url.searchParams);
 	if (method === "GET" && path === "/me/playlists") return page(Object.entries(lists).map(([id, l]) => ({ id, name: l.name })), url.searchParams);
-	if (method === "GET" && (m = path.match(/^\/tracks\/(\d+)$/))) return json(track(m[1]));
 	if (method === "POST" && path === "/me/playlists") { lists.made = { name: send.name, uris: [] }; return json({ id: "made" }, 201); }
 	if (m = path.match(/^\/playlists\/(\w+)\/items$/)) {
 		const l = lists[m[1]];
-		if (method === "GET") return page([...l.uris.map(uri => ({ item: { uri } })), { item: null }], url.searchParams);
+		if (method === "GET") return page([...l.uris.map(uri => ({ item: track(uri.split(":")[2]) })), { item: null }], url.searchParams);
 		if (send.uris.length > 100) return json({ error: "too many" }, 400);
 		l.uris = method === "PUT" ? send.uris : [...l.uris, ...send.uris];
 		console.log("LISTS " + JSON.stringify(Object.fromEntries(Object.values(lists).map(l => [l.name, l.uris.map(u => +u.split(":")[2])]))));

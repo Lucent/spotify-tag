@@ -18,6 +18,11 @@
   <p><a href="sample-output.html">View sample output</a> before trying it.</p>
 
   <form action="/run"><p><button type="submit">Create my Untagged playlist</button></p></form>
+  <script type="module">
+   const button = document.querySelector("button"), label = button.textContent;
+   document.querySelector("form").onsubmit = () => { button.disabled = true; button.textContent = "Connecting to Spotify"; };
+   window.onpageshow = () => { button.disabled = false; button.textContent = label; };   // the Back button restores the page as it was left
+  </script>
 
   <p><a href="/logout">Log out</a></p>
 

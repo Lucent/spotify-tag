@@ -22,7 +22,13 @@ test("login, then a full run", async () => {
 	const back = await get(`/callback?code=SECRETCODE&state=${state}`, jar(start).join("; "));
 	assert.equal(back.headers.get("location"), "/run");
 
-	const page = await (await get("/run", jar(back)[0])).text();
+	assert.match(await (await get("/run", jar(back)[0])).text(), /EventSource\("\/events"\)/);
+	const events = await get("/events", jar(back)[0]);
+	assert.match(events.headers.get("content-type"), /event-stream/);
+	const page = await events.text();
+	assert.deepEqual([...page.matchAll(/event: progress\ndata: (.*)/g)].map(m => +m[1]), [0.192, 0.385, 0.577, 0.769, 0.962, 1, 0.5, 1]);
+	assert.match(page, /event: done\ndata: \n\n$/);
+	assert.match(page, /Artist - Song 900 is on/);
 	assert.doesNotMatch(page, /went wrong/);
 	assert.match(page, /Library contains 260 saved tracks/);
 	assert.match(page, /2 of your playlists/);
@@ -48,5 +54,6 @@ test("pages and files", async () => {
 	assert.doesNotMatch(await (await get("/")).text(), /Log out/);
 	assert.match(await (await get("/", `tagify=${Buffer.from("{}").toString("base64url")}`)).text(), /Log out/);
 	assert.equal((await get("/subpage.css")).status, 200);
+	assert.equal((await get("/events")).status, 401);
 	assert.equal((await get("/..%2f..%2fserver/app.mjs")).status, 404);
 });
