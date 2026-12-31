@@ -1,22 +1,17 @@
-x-logging: &logging
-  driver: local
-  options:
-    max-size: 100m
-    max-file: 5
+x-hardened: &hardened
+  read_only: true
+  cap_drop:
+    - ALL
+  tmpfs:
+    - /tmp
 
 services:
   app:                          # stock node + mounted code, no image build; zero npm deps (built-in fetch covers the Spotify API)
+    <<: *hardened
     image: node:alpine
+    init: true
     restart: unless-stopped
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    tmpfs:
-      - /tmp
-    logging: *logging
-    user: "1000:1000"
+    user: node
     working_dir: /app
     command: ["node", "server/app.mjs"]
     sysctls:
@@ -30,20 +25,18 @@ services:
     volumes:
       - ./server:/app/server:ro
       - ./public:/app/public:ro
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    <<: *hardened
+    image: cloudflare/cloudflared
     restart: unless-stopped
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    tmpfs:
-      - /tmp
-    logging: *logging
     depends_on:
       - app
     command: tunnel run --token ${TUNNEL_TOKEN}
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    pids_limit: 128
+    mem_limit: 256m
